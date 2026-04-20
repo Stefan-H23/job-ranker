@@ -1,0 +1,27 @@
+# Secrets
+.env
+
+# Personal data
+profile/
+
+# Real job data (keep only sample_jobs.json)
+jobs/siemens-*.json
+siemens-*.json
+
+# Conversion scripts for specific companies
+convert_*_jobs.py
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+
+# IDE / tools
+.claude/
+.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

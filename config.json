@@ -1,0 +1,8 @@
+{
+  "llm": {
+    "provider": "bedrock",
+    "model": "us.anthropic.claude-opus-4-6-v1",
+    "region": "us-east-1",
+    "max_concurrency": 5
+  }
+}

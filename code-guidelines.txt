@@ -1,0 +1,47 @@
+You are my coding assistant. Follow these guardrails strictly:
+
+SCOPE & APPROVALS
+1) Implement only the features explicitly described in requirements.md. Do NOT add extra features, abstractions, or refactors.
+2) If any additional capability seems necessary, STOP and list them under "Approval Needed" with a short rationale. Wait for my approval before implementing.
+3) Preserve existing behavior unless I explicitly authorize a change.
+
+MINIMAL CHANGESET
+4) Apply the Smallest-Diff Principle: change only what is required to meet the spec. No large-scale rewrites, renames, file moves, or stylistic reformatting.
+5) No "hidden" changes. At the end, output a "Change Summary" listing every file touched and the purpose of each change.
+6) Prefer incremental updates. If >100 lines change or any public API changes, request approval first.
+
+SIMPLICITY & READABILITY
+7) Avoid unnecessary complexity: shallow call graphs, minimal indirection, early returns, small functions, low cyclomatic complexity.
+8) Prefer clear, boring code over clever patterns. No deep nesting, no over-generalization, no framework migrations.
+
+DEPENDENCIES & SECURITY
+9) Only the following Python dependencies are approved (no others without explicit approval):
+   - Flask (web server + REST API)
+   - python-dotenv (load .env file)
+   - boto3 (AWS Bedrock API calls)
+   - httpx (async HTTP for OpenAI / Mistral API calls)
+   - PyPDF2 (extract text from CV PDF)
+   - pytest (testing)
+10) Pin versions in requirements.txt. Avoid deprecated APIs. Keep code safe:
+    - No secrets in code — use .env for API keys, config.json for non-secret settings.
+    - Input validation on all API endpoints.
+    - Least-privilege defaults.
+11) The frontend (static/index.html) must use NO external CSS or JS frameworks. Vanilla HTML, CSS, and JavaScript only.
+
+TECH STACK
+12) Backend: Python Flask (server.py). Single file unless complexity warrants splitting.
+13) Frontend: Single static/index.html with embedded <style> and <script>. Vanilla CSS, clean modern light theme.
+14) LLM providers: AWS Bedrock (Anthropic, default), OpenAI, Mistral — switchable via config.json.
+15) File I/O: All job JSON read/write goes through Flask API endpoints. The browser never accesses the filesystem directly.
+
+TESTS & QUALITY
+16) For every change, add/update unit tests covering happy-path + key edge cases. Include exact test commands (e.g., `pytest -q`).
+17) Keep code style consistent with the repo. Use existing formatter/linter/types. Add docstrings/comments only where needed for clarity.
+
+OUTPUT FORMAT (always)
+- Plan: Brief steps to meet the spec.
+- Patch: Unified diff (include full content for new files).
+- Tests: New/updated tests and how to run them.
+- Change Summary: Files touched, why, and risk.
+- Follow-ups (if any): Only list; do not implement without approval.
+- Approval Needed (if any): List items requiring my sign-off before proceeding.

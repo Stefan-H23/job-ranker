@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Job Ranker</title>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  background: #f5f7fa;
+  color: #1a1a2e;
+  line-height: 1.5;
+}
+
+.app-header {
+  background: #fff;
+  border-bottom: 1px solid #e2e8f0;
+  padding: 16px 24px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.app-header h1 {
+  font-size: 1.4rem;
+  font-weight: 700;
+  color: #1a1a2e;
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.profile-status {
+  font-size: 0.8rem;
+  padding: 4px 10px;
+  border-radius: 12px;
+  font-weight: 500;
+}
+.profile-status.ready { background: #d4edda; color: #155724; }
+.profile-status.not-ready { background: #f8d7da; color: #721c24; }
+
+.analyse-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.toggle-group {
+  display: flex;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  overflow: hidden;
+  font-size: 0.82rem;
+}
+.toggle-group button {
+  padding: 6px 12px;
+  border: none;
+  background: #fff;
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: #475569;
+  transition: background 0.15s;
+}
+.toggle-group button.active {
+  background: #3b82f6;
+  color: #fff;
+}
+.toggle-group button:hover:not(.active) { background: #f1f5f9; }
+
+.new-count {
+  font-size: 0.75rem;
+  background: #ef4444;
+  color: #fff;
+  border-radius: 10px;
+  padding: 1px 7px;
+  margin-left: 2px;
+}
+
+.btn-analyse {
+  background: #3b82f6;
+  color: #fff;
+  border: none;
+  padding: 8px 20px;
+  border-radius: 6px;
+  font-weight: 600;
+  font-size: 0.88rem;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.btn-analyse:hover { background: #2563eb; }
+.btn-analyse:disabled { background: #94a3b8; cursor: not-allowed; }
+
+.progress-bar-container {
+  height: 3px;
+  background: #e2e8f0;
+  width: 100%;
+}
+.progress-bar {
+  height: 100%;
+  background: #3b82f6;
+  transition: width 0.3s;
+  width: 0%;
+}
+
+.progress-text {
+  font-size: 0.78rem;
+  color: #64748b;
+  min-width: 120px;
+  text-align: right;
+}
+
+/* Filters */
+.filter-bar {
+  background: #fff;
+  padding: 12px 24px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  border-bottom: 1px solid #e2e8f0;
+  flex-wrap: wrap;
+}
+.filter-bar label {
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: #475569;
+}
+.filter-bar select,
+.filter-bar input[type="date"] {
+  padding: 5px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  font-size: 0.82rem;
+  background: #fff;
+  color: #1a1a2e;
+}
+.filter-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.filter-bar .btn-reset-filters {
+  margin-left: auto;
+  padding: 5px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+  font-size: 0.8rem;
+  color: #475569;
+}
+.filter-bar .btn-reset-filters:hover { background: #f1f5f9; }
+
+/* Column config */
+.column-config-wrapper {
+  position: relative;
+  margin-left: 8px;
+}
+.btn-columns {
+  padding: 5px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+  font-size: 0.8rem;
+  color: #475569;
+}
+.btn-columns:hover { background: #f1f5f9; }
+.column-config-dropdown {
+  display: none;
+  position: absolute;
+  right: 0;
+  top: 100%;
+  margin-top: 4px;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+  padding: 8px 0;
+  z-index: 100;
+  min-width: 180px;
+}
+.column-config-dropdown.open { display: block; }
+.column-config-dropdown label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 14px;
+  cursor: pointer;
+  font-size: 0.82rem;
+  white-space: nowrap;
+}
+.column-config-dropdown label:hover { background: #f1f5f9; }
+
+/* Table */
+.table-container {
+  padding: 0 24px 24px;
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 16px;
+  background: #fff;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+}
+thead th {
+  background: #f8fafc;
+  padding: 10px 12px;
+  text-align: left;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #475569;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  border-bottom: 2px solid #e2e8f0;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  position: relative;
+}
+thead th:hover { background: #eef2f7; }
+thead th .sort-arrow { margin-left: 4px; font-size: 0.7rem; color: #94a3b8; }
+thead th .sort-arrow.active { color: #3b82f6; }
+
+tbody td {
+  padding: 10px 12px;
+  font-size: 0.85rem;
+  border-bottom: 1px solid #f1f5f9;
+  color: #334155;
+  max-width: 250px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+tbody tr:hover { background: #f8fafc; }
+
+/* Badges */
+.badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 10px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: capitalize;
+}
+.badge-applied { background: #d1fae5; color: #065f46; }
+.badge-dismissed { background: #fee2e2; color: #991b1b; }
+.badge-maybe { background: #fef3c7; color: #92400e; }
+
+.score-cell { font-weight: 600; font-variant-numeric: tabular-nums; }
+.score-high { color: #059669; }
+.score-mid { color: #d97706; }
+.score-low { color: #dc2626; }
+
+.link-cell a {
+  color: #3b82f6;
+  text-decoration: none;
+  font-size: 0.82rem;
+}
+.link-cell a:hover { text-decoration: underline; }
+
+/* Action menu */
+.action-cell { position: relative; }
+.btn-action {
+  background: none;
+  border: 1px solid transparent;
+  cursor: pointer;
+  padding: 4px 8px;
+  border-radius: 4px;
+  font-size: 1rem;
+  line-height: 1;
+  color: #64748b;
+}
+.btn-action:hover { background: #f1f5f9; border-color: #cbd5e1; }
+.action-dropdown {
+  display: none;
+  position: absolute;
+  right: 0;
+  top: 100%;
+  background: #fff;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+  z-index: 50;
+  min-width: 130px;
+}
+.action-dropdown.open { display: block; }
+.action-dropdown button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px 14px;
+  border: none;
+  background: none;
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: #334155;
+}
+.action-dropdown button:hover { background: #f1f5f9; }
+
+/* Pagination */
+.pagination-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 12px 24px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.pagination-bar .page-info { font-size: 0.82rem; color: #64748b; }
+.pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.pagination-controls button {
+  padding: 5px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  background: #fff;
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: #334155;
+}
+.pagination-controls button:hover { background: #f1f5f9; }
+.pagination-controls button:disabled { opacity: 0.4; cursor: not-allowed; }
+.pagination-controls button.active-page { background: #3b82f6; color: #fff; border-color: #3b82f6; }
+
+.page-size-select {
+  padding: 5px 8px;
+  border: 1px solid #cbd5e1;
+  border-radius: 4px;
+  font-size: 0.82rem;
+  background: #fff;
+}
+
+/* Modal */
+.modal-overlay {
+  display: none;
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.4);
+  z-index: 200;
+  justify-content: center;
+  align-items: center;
+}
+.modal-overlay.open { display: flex; }
+.modal {
+  background: #fff;
+  border-radius: 10px;
+  padding: 24px;
+  min-width: 320px;
+  box-shadow: 0 8px 30px rgba(0,0,0,0.15);
+}
+.modal h2 { font-size: 1.1rem; margin-bottom: 16px; }
+.modal-options { display: flex; flex-direction: column; gap: 8px; }
+.modal-options button {
+  padding: 10px 16px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  background: #fff;
+  cursor: pointer;
+  font-size: 0.9rem;
+  text-align: left;
+  transition: background 0.15s;
+}
+.modal-options button:hover { background: #f1f5f9; }
+.modal-options button.selected { border-color: #3b82f6; background: #eff6ff; }
+.modal-footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+}
+.modal-footer button {
+  padding: 8px 16px;
+  border-radius: 6px;
+  border: 1px solid #cbd5e1;
+  cursor: pointer;
+  font-size: 0.85rem;
+}
+.btn-cancel { background: #fff; color: #475569; }
+.btn-confirm { background: #3b82f6; color: #fff; border-color: #3b82f6; }
+.btn-confirm:hover { background: #2563eb; }
+.btn-cancel:hover { background: #f1f5f9; }
+
+.empty-state {
+  text-align: center;
+  padding: 48px 24px;
+  color: #94a3b8;
+  font-size: 0.95rem;
+}
+</style>
+</head>
+<body>
+
+<header class="app-header">
+  <h1>Job Ranker</h1>
+  <div class="header-right">
+    <span id="profileStatus" class="profile-status">Loading…</span>
+    <div class="analyse-controls">
+      <div class="toggle-group">
+        <button id="toggleNew" class="active" onclick="setAnalyseMode('new')">New only <span id="newCount" class="new-count" style="display:none">0</span></button>
+        <button id="toggleAll" onclick="setAnalyseMode('all')">All</button>
+      </div>
+      <button id="btnAnalyse" class="btn-analyse" onclick="startAnalysis()" disabled>Analyse</button>
+      <span id="progressText" class="progress-text"></span>
+    </div>
+  </div>
+</header>
+<div class="progress-bar-container"><div id="progressBar" class="progress-bar"></div></div>
+
+<div class="filter-bar">
+  <div class="filter-group">
+    <label for="filterDate">Date from:</label>
+    <input type="date" id="filterDate" onchange="applyFilters()">
+  </div>
+  <div class="filter-group">
+    <label for="filterCountry">Country:</label>
+    <select id="filterCountry" onchange="applyFilters()"><option value="">All</option></select>
+  </div>
+  <div class="filter-group">
+    <label for="filterRating">Rating:</label>
+    <select id="filterRating" onchange="applyFilters()">
+      <option value="unrated_maybe">Unrated + Maybe</option>
+      <option value="">All</option>
+      <option value="unrated">Unrated</option>
+      <option value="applied">Applied</option>
+      <option value="dismissed">Dismissed</option>
+      <option value="maybe">Maybe</option>
+    </select>
+  </div>
+  <button class="btn-reset-filters" onclick="resetFilters()">Reset filters</button>
+  <div class="column-config-wrapper">
+    <button class="btn-columns" onclick="toggleColumnConfig()">Columns</button>
+    <div id="columnConfigDropdown" class="column-config-dropdown"></div>
+  </div>
+</div>
+
+<div class="table-container">
+  <table>
+    <thead><tr id="tableHead"></tr></thead>
+    <tbody id="tableBody"></tbody>
+  </table>
+  <div id="emptyState" class="empty-state" style="display:none">No jobs match the current filters.</div>
+</div>
+
+<div class="pagination-bar">
+  <div class="page-info" id="pageInfo"></div>
+  <div style="display:flex;align-items:center;gap:12px;">
+    <label style="font-size:0.82rem;color:#64748b;">Rows:
+      <select class="page-size-select" id="pageSizeSelect" onchange="changePageSize()">
+        <option value="10">10</option>
+        <option value="20" selected>20</option>
+        <option value="50">50</option>
+        <option value="100">100</option>
+      </select>
+    </label>
+    <div class="pagination-controls" id="paginationControls"></div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="ratingModal">
+  <div class="modal">
+    <h2>Rate this job</h2>
+    <div id="ratingJobTitle" style="font-size:0.85rem;color:#64748b;margin-bottom:12px;"></div>
+    <div class="modal-options" id="ratingOptions">
+      <button data-rating="applied" onclick="selectRating('applied')">Applied</button>
+      <button data-rating="dismissed" onclick="selectRating('dismissed')">Dismissed</button>
+      <button data-rating="maybe" onclick="selectRating('maybe')">Maybe</button>
+    </div>
+    <div class="modal-footer">
+      <button class="btn-cancel" onclick="closeRatingModal()">Cancel</button>
+      <button class="btn-confirm" onclick="confirmRating()">Confirm</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const COLUMNS = [
+  { key: "title", label: "Job Title", sortable: true, defaultVisible: true },
+  { key: "company", label: "Company", sortable: true, defaultVisible: true },
+  { key: "country", label: "Country", sortable: true, defaultVisible: true },
+  { key: "city", label: "City", sortable: true, defaultVisible: true },
+  { key: "location_type", label: "Location", sortable: true, defaultVisible: true },
+  { key: "salary_range", label: "Salary Range", sortable: true, defaultVisible: true },
+  { key: "fit", label: "Fit", sortable: true, defaultVisible: true },
+  { key: "interest", label: "Interest", sortable: true, defaultVisible: true },
+  { key: "datetime", label: "Date", sortable: true, defaultVisible: true },
+  { key: "rating", label: "Rating", sortable: true, defaultVisible: true },
+  { key: "link", label: "Link", sortable: false, defaultVisible: true },
+  { key: "actions", label: "", sortable: false, defaultVisible: true },
+];
+
+let allJobs = [];
+let filteredJobs = [];
+let currentPage = 1;
+let pageSize = 20;
+let sortKey = "datetime";
+let sortDir = "desc";
+let analyseMode = "new";
+let columnVisibility = {};
+let ratingModalJobId = null;
+let selectedRating = null;
+let profileReady = false;
+let openDropdownId = null;
+
+function loadPreferences() {
+  try {
+    const saved = JSON.parse(localStorage.getItem("jr_columns") || "null");
+    if (saved) {
+      columnVisibility = saved;
+    } else {
+      COLUMNS.forEach(c => columnVisibility[c.key] = c.defaultVisible);
+    }
+    const savedSort = JSON.parse(localStorage.getItem("jr_sort") || "null");
+    if (savedSort) {
+      sortKey = savedSort.key;
+      sortDir = savedSort.dir;
+    }
+  } catch {
+    COLUMNS.forEach(c => columnVisibility[c.key] = c.defaultVisible);
+  }
+}
+
+function savePreferences() {
+  localStorage.setItem("jr_columns", JSON.stringify(columnVisibility));
+  localStorage.setItem("jr_sort", JSON.stringify({ key: sortKey, dir: sortDir }));
+}
+
+async function fetchJobs() {
+  const resp = await fetch("/api/jobs");
+  allJobs = await resp.json();
+  populateCountryFilter();
+  applyFilters();
+  updateNewCount();
+}
+
+async function fetchProfile() {
+  const resp = await fetch("/api/profile");
+  const data = await resp.json();
+  profileReady = data.profile_ready;
+  const el = document.getElementById("profileStatus");
+  if (profileReady) {
+    el.textContent = "Profile ready";
+    el.className = "profile-status ready";
+    document.getElementById("btnAnalyse").disabled = false;
+  } else {
+    el.textContent = "Profile missing";
+    el.className = "profile-status not-ready";
+    document.getElementById("btnAnalyse").disabled = true;
+  }
+}
+
+function populateCountryFilter() {
+  const countries = [...new Set(allJobs.map(j => j.country).filter(Boolean))].sort();
+  const select = document.getElementById("filterCountry");
+  const current = select.value;
+  select.innerHTML = '<option value="">All</option>';
+  countries.forEach(c => {
+    const opt = document.createElement("option");
+    opt.value = c;
+    opt.textContent = c;
+    select.appendChild(opt);
+  });
+  select.value = current;
+}
+
+function applyFilters() {
+  const dateVal = document.getElementById("filterDate").value;
+  const countryVal = document.getElementById("filterCountry").value;
+  const ratingVal = document.getElementById("filterRating").value;
+
+  filteredJobs = allJobs.filter(job => {
+    if (dateVal) {
+      const jobDate = (job.datetime || "").slice(0, 10);
+      if (jobDate < dateVal) return false;
+    }
+    if (countryVal && job.country !== countryVal) return false;
+    if (ratingVal === "unrated_maybe") {
+      if (job.rating !== null && job.rating !== "maybe") return false;
+    } else if (ratingVal === "unrated") {
+      if (job.rating !== null) return false;
+    } else if (ratingVal && job.rating !== ratingVal) {
+      return false;
+    }
+    return true;
+  });
+
+  currentPage = 1;
+  sortAndRender();
+}
+
+function resetFilters() {
+  document.getElementById("filterDate").value = "";
+  document.getElementById("filterCountry").value = "";
+  document.getElementById("filterRating").value = "unrated_maybe";
+  applyFilters();
+}
+
+function sortAndRender() {
+  if (sortKey) {
+    filteredJobs.sort((a, b) => {
+      let va = a[sortKey];
+      let vb = b[sortKey];
+      if (va === null || va === undefined) va = "";
+      if (vb === null || vb === undefined) vb = "";
+      if (typeof va === "number" && typeof vb === "number") {
+        return sortDir === "asc" ? va - vb : vb - va;
+      }
+      va = String(va).toLowerCase();
+      vb = String(vb).toLowerCase();
+      if (va < vb) return sortDir === "asc" ? -1 : 1;
+      if (va > vb) return sortDir === "asc" ? 1 : -1;
+      return 0;
+    });
+  }
+  renderTable();
+  renderPagination();
+}
+
+function handleSort(key) {
+  if (!key) return;
+  if (sortKey === key) {
+    sortDir = sortDir === "asc" ? "desc" : "asc";
+  } else {
+    sortKey = key;
+    sortDir = "asc";
+  }
+  savePreferences();
+  sortAndRender();
+}
+
+function renderTable() {
+  const thead = document.getElementById("tableHead");
+  const tbody = document.getElementById("tableBody");
+  thead.innerHTML = "";
+  tbody.innerHTML = "";
+
+  COLUMNS.forEach(col => {
+    if (!columnVisibility[col.key]) return;
+    const th = document.createElement("th");
+    th.textContent = col.label;
+    if (col.sortable) {
+      th.onclick = () => handleSort(col.key);
+      let arrow = "";
+      if (sortKey === col.key) {
+        arrow = sortDir === "asc" ? " \u25B2" : " \u25BC";
+        th.innerHTML = col.label + `<span class="sort-arrow active">${arrow}</span>`;
+      } else {
+        th.innerHTML = col.label + `<span class="sort-arrow">\u25B2</span>`;
+      }
+    }
+    thead.appendChild(th);
+  });
+
+  const start = (currentPage - 1) * pageSize;
+  const pageJobs = filteredJobs.slice(start, start + pageSize);
+
+  const emptyEl = document.getElementById("emptyState");
+  if (pageJobs.length === 0) {
+    emptyEl.style.display = "block";
+  } else {
+    emptyEl.style.display = "none";
+  }
+
+  pageJobs.forEach(job => {
+    const tr = document.createElement("tr");
+    COLUMNS.forEach(col => {
+      if (!columnVisibility[col.key]) return;
+      const td = document.createElement("td");
+
+      if (col.key === "fit" || col.key === "interest") {
+        td.className = "score-cell";
+        if (job[col.key] !== null && job[col.key] !== undefined) {
+          const val = job[col.key];
+          td.textContent = val + "%";
+          if (val >= 70) td.classList.add("score-high");
+          else if (val >= 40) td.classList.add("score-mid");
+          else td.classList.add("score-low");
+        } else {
+          td.textContent = "\u2014";
+          td.style.color = "#94a3b8";
+        }
+      } else if (col.key === "datetime") {
+        td.textContent = (job.datetime || "").slice(0, 10);
+      } else if (col.key === "rating") {
+        if (job.rating) {
+          const badge = document.createElement("span");
+          badge.className = `badge badge-${job.rating}`;
+          badge.textContent = job.rating;
+          td.appendChild(badge);
+        }
+      } else if (col.key === "link") {
+        td.className = "link-cell";
+        if (job.url) {
+          const a = document.createElement("a");
+          a.href = job.url;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.textContent = "Open \u2197";
+          td.appendChild(a);
+        }
+      } else if (col.key === "actions") {
+        td.className = "action-cell";
+        const btn = document.createElement("button");
+        btn.className = "btn-action";
+        btn.innerHTML = "&#8942;";
+        btn.onclick = (e) => { e.stopPropagation(); toggleActionMenu(job.id); };
+        td.appendChild(btn);
+
+        const dd = document.createElement("div");
+        dd.className = "action-dropdown";
+        dd.id = `action-dd-${job.id}`;
+        const rateBtn = document.createElement("button");
+        rateBtn.textContent = "Rate job";
+        rateBtn.onclick = (e) => { e.stopPropagation(); openRatingModal(job.id); };
+        dd.appendChild(rateBtn);
+        td.appendChild(dd);
+      } else if (col.key === "location_type") {
+        const val = job.location_type || "";
+        td.textContent = val.charAt(0).toUpperCase() + val.slice(1);
+      } else {
+        td.textContent = job[col.key] || "";
+      }
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+}
+
+function renderPagination() {
+  const total = filteredJobs.length;
+  const totalPages = Math.max(1, Math.ceil(total / pageSize));
+  if (currentPage > totalPages) currentPage = totalPages;
+
+  const start = (currentPage - 1) * pageSize + 1;
+  const end = Math.min(currentPage * pageSize, total);
+  document.getElementById("pageInfo").textContent = total > 0 ? `${start}–${end} of ${total} jobs` : "0 jobs";
+
+  const controls = document.getElementById("paginationControls");
+  controls.innerHTML = "";
+
+  const prevBtn = document.createElement("button");
+  prevBtn.textContent = "\u2039";
+  prevBtn.disabled = currentPage <= 1;
+  prevBtn.onclick = () => { currentPage--; sortAndRender(); };
+  controls.appendChild(prevBtn);
+
+  const maxButtons = 7;
+  let startPage = Math.max(1, currentPage - 3);
+  let endPage = Math.min(totalPages, startPage + maxButtons - 1);
+  if (endPage - startPage < maxButtons - 1) startPage = Math.max(1, endPage - maxButtons + 1);
+
+  for (let i = startPage; i <= endPage; i++) {
+    const btn = document.createElement("button");
+    btn.textContent = i;
+    if (i === currentPage) btn.className = "active-page";
+    btn.onclick = () => { currentPage = i; sortAndRender(); };
+    controls.appendChild(btn);
+  }
+
+  const nextBtn = document.createElement("button");
+  nextBtn.textContent = "\u203A";
+  nextBtn.disabled = currentPage >= totalPages;
+  nextBtn.onclick = () => { currentPage++; sortAndRender(); };
+  controls.appendChild(nextBtn);
+}
+
+function changePageSize() {
+  pageSize = parseInt(document.getElementById("pageSizeSelect").value, 10);
+  currentPage = 1;
+  sortAndRender();
+}
+
+function buildColumnConfig() {
+  const dd = document.getElementById("columnConfigDropdown");
+  dd.innerHTML = "";
+  COLUMNS.forEach(col => {
+    if (col.key === "actions") return;
+    const label = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = !!columnVisibility[col.key];
+    cb.onchange = () => {
+      columnVisibility[col.key] = cb.checked;
+      savePreferences();
+      renderTable();
+    };
+    label.appendChild(cb);
+    label.appendChild(document.createTextNode(col.label || col.key));
+    dd.appendChild(label);
+  });
+}
+
+function toggleColumnConfig() {
+  const dd = document.getElementById("columnConfigDropdown");
+  dd.classList.toggle("open");
+}
+
+function toggleActionMenu(jobId) {
+  const ddId = `action-dd-${jobId}`;
+  document.querySelectorAll(".action-dropdown.open").forEach(el => {
+    if (el.id !== ddId) el.classList.remove("open");
+  });
+  const dd = document.getElementById(ddId);
+  dd.classList.toggle("open");
+}
+
+function openRatingModal(jobId) {
+  document.querySelectorAll(".action-dropdown.open").forEach(el => el.classList.remove("open"));
+  ratingModalJobId = jobId;
+  const job = allJobs.find(j => j.id === jobId);
+  document.getElementById("ratingJobTitle").textContent = job ? `${job.title} — ${job.company}` : "";
+  selectedRating = job ? job.rating : null;
+  highlightRatingOption();
+  document.getElementById("ratingModal").classList.add("open");
+}
+
+function closeRatingModal() {
+  document.getElementById("ratingModal").classList.remove("open");
+  ratingModalJobId = null;
+  selectedRating = null;
+}
+
+function selectRating(rating) {
+  selectedRating = selectedRating === rating ? null : rating;
+  highlightRatingOption();
+}
+
+function highlightRatingOption() {
+  document.querySelectorAll("#ratingOptions button").forEach(btn => {
+    btn.classList.toggle("selected", btn.dataset.rating === selectedRating);
+  });
+}
+
+async function confirmRating() {
+  if (!ratingModalJobId) return;
+  const resp = await fetch(`/api/jobs/${ratingModalJobId}/rating`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ rating: selectedRating }),
+  });
+  if (resp.ok) {
+    const job = allJobs.find(j => j.id === ratingModalJobId);
+    if (job) job.rating = selectedRating;
+    applyFilters();
+    updateNewCount();
+  }
+  closeRatingModal();
+}
+
+function setAnalyseMode(mode) {
+  analyseMode = mode;
+  document.getElementById("toggleNew").classList.toggle("active", mode === "new");
+  document.getElementById("toggleAll").classList.toggle("active", mode === "all");
+}
+
+function updateNewCount() {
+  const count = allJobs.filter(j => j.fit === null || j.interest === null).length;
+  const el = document.getElementById("newCount");
+  if (count > 0) {
+    el.textContent = count;
+    el.style.display = "inline";
+  } else {
+    el.style.display = "none";
+  }
+}
+
+let analysisPolling = null;
+
+async function startAnalysis() {
+  const btn = document.getElementById("btnAnalyse");
+  btn.disabled = true;
+
+  const resp = await fetch("/api/analyse", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode: analyseMode }),
+  });
+
+  if (!resp.ok) {
+    const data = await resp.json();
+    alert(data.error || "Failed to start analysis");
+    btn.disabled = false;
+    return;
+  }
+
+  analysisPolling = setInterval(pollAnalysis, 1000);
+}
+
+async function pollAnalysis() {
+  const resp = await fetch("/api/analyse/status");
+  const data = await resp.json();
+  const progressText = document.getElementById("progressText");
+  const progressBar = document.getElementById("progressBar");
+
+  if (data.total > 0) {
+    progressText.textContent = `Analysing ${data.done} of ${data.total}…`;
+    progressBar.style.width = `${(data.done / data.total) * 100}%`;
+  }
+
+  if (!data.running) {
+    clearInterval(analysisPolling);
+    analysisPolling = null;
+    progressBar.style.width = "100%";
+    setTimeout(() => { progressBar.style.width = "0%"; }, 1500);
+
+    if (data.failures.length > 0) {
+      progressText.textContent = `Done. ${data.failures.length} failed.`;
+    } else {
+      progressText.textContent = data.total > 0 ? "Done." : "No jobs to analyse.";
+    }
+    setTimeout(() => { progressText.textContent = ""; }, 5000);
+
+    document.getElementById("btnAnalyse").disabled = false;
+    await fetchJobs();
+  }
+}
+
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".action-cell")) {
+    document.querySelectorAll(".action-dropdown.open").forEach(el => el.classList.remove("open"));
+  }
+  if (!e.target.closest(".column-config-wrapper")) {
+    document.getElementById("columnConfigDropdown").classList.remove("open");
+  }
+});
+
+document.getElementById("ratingModal").addEventListener("click", (e) => {
+  if (e.target === document.getElementById("ratingModal")) closeRatingModal();
+});
+
+async function init() {
+  loadPreferences();
+  buildColumnConfig();
+  await Promise.all([fetchJobs(), fetchProfile()]);
+}
+
+init();
+</script>
+</body>
+</html>
