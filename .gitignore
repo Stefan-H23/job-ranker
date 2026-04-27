@@ -3,10 +3,7 @@
 
 # Personal data
 profile/
-
-# Real job data (keep only sample_jobs.json)
-jobs/siemens-*.json
-siemens-*.json
+jobs/linkedin_jobs_*.json
 
 # Conversion scripts for specific companies
 convert_*_jobs.py

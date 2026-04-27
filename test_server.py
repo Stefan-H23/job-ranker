@@ -97,17 +97,15 @@ class TestLoadJobs:
             server.load_jobs()
 
         assert len(server.jobs_by_id) == 1
-        dup_data = json.loads((setup_dirs["jobs_dir"] / "b_job2.json").read_text())
-        assert dup_data.get("duplicate") is True
 
-    def test_skip_already_marked_duplicate(self, setup_dirs):
+    def test_stale_duplicate_flag_ignored(self, setup_dirs):
         job = {"title": "PM", "company": "Acme", "url": "https://x.com/1", "duplicate": True}
         write_job_file(setup_dirs["jobs_dir"], "job.json", job)
 
         with patch.object(server, "JOBS_DIR", setup_dirs["jobs_dir"]):
             server.load_jobs()
 
-        assert len(server.jobs_by_id) == 0
+        assert len(server.jobs_by_id) == 1
 
     def test_invalid_file_skipped(self, setup_dirs):
         (setup_dirs["jobs_dir"] / "bad.json").write_text("not json", encoding="utf-8")
@@ -157,21 +155,30 @@ class TestSaveJobField:
 class TestParseLlmResponse:
     def test_valid_json(self):
         text = '{"fit": 85, "interest": 72, "fit_reason": "good match", "interest_reason": "aligned"}'
-        fit, interest = server.parse_llm_response(text)
+        fit, interest, extracted = server.parse_llm_response(text)
         assert fit == 85
         assert interest == 72
+        assert extracted == {}
 
     def test_code_fenced_json(self):
         text = '```json\n{"fit": 50, "interest": 60, "fit_reason": "ok", "interest_reason": "ok"}\n```'
-        fit, interest = server.parse_llm_response(text)
+        fit, interest, extracted = server.parse_llm_response(text)
         assert fit == 50
         assert interest == 60
 
     def test_clamps_values(self):
         text = '{"fit": 150, "interest": -10, "fit_reason": "x", "interest_reason": "y"}'
-        fit, interest = server.parse_llm_response(text)
+        fit, interest, extracted = server.parse_llm_response(text)
         assert fit == 100
         assert interest == 0
+
+    def test_extracts_location_and_salary(self):
+        text = '{"fit": 70, "interest": 60, "fit_reason": "ok", "interest_reason": "ok", "city": "Newcastle Upon Tyne", "country": "United Kingdom", "location_type": "hybrid", "salary_range": "£70K/yr - £80K/yr"}'
+        fit, interest, extracted = server.parse_llm_response(text)
+        assert extracted["city"] == "Newcastle Upon Tyne"
+        assert extracted["country"] == "United Kingdom"
+        assert extracted["location_type"] == "hybrid"
+        assert extracted["salary_range"] == "£70K/yr - £80K/yr"
 
 
 class TestApiEndpoints:
@@ -256,6 +263,27 @@ class TestApiEndpoints:
         data = resp.get_json()
         assert "provider" in data
         assert "model" in data
+
+
+    def test_reload_picks_up_new_file(self, setup_dirs, client):
+        job1 = {"title": "PM", "company": "Acme", "url": "https://x.com/1"}
+        write_job_file(setup_dirs["jobs_dir"], "job1.json", job1)
+
+        with patch.object(server, "JOBS_DIR", setup_dirs["jobs_dir"]):
+            server.load_jobs()
+        assert len(server.jobs_by_id) == 1
+
+        job2 = {"title": "Dev", "company": "Beta", "url": "https://x.com/2"}
+        write_job_file(setup_dirs["jobs_dir"], "job2.json", job2)
+
+        with patch.object(server, "JOBS_DIR", setup_dirs["jobs_dir"]):
+            resp = client.get("/api/reload")
+        assert resp.status_code == 200
+        assert resp.get_json()["jobs_loaded"] == 2
+
+        resp = client.get("/api/jobs")
+        titles = {j["title"] for j in resp.get_json()}
+        assert titles == {"PM", "Dev"}
 
 
 class TestJobToDict:

@@ -103,12 +103,9 @@ def load_jobs():
             continue
 
         entries = data if isinstance(data, list) else [data]
-        modified = False
 
         for idx, entry in enumerate(entries):
             if not isinstance(entry, dict):
-                continue
-            if entry.get("duplicate"):
                 continue
 
             title = entry.get("title", "")
@@ -117,21 +114,12 @@ def load_jobs():
             dup_key = f"{title}|{company}|{url}"
 
             if dup_key in seen_keys:
-                entry["duplicate"] = True
-                modified = True
                 continue
 
             seen_keys.add(dup_key)
             job_id = generate_job_id(title, company, url)
             jobs_by_id[job_id] = entry
             job_source_map[job_id] = (json_file, idx, isinstance(data, list))
-
-        if modified:
-            try:
-                with open(json_file, "w", encoding="utf-8") as f:
-                    json.dump(data if isinstance(data, list) else entries[0], f, indent=2, ensure_ascii=False)
-            except Exception as e:
-                print(f"Warning: Could not write duplicate flags to {json_file.name}: {e}")
 
 
 def save_job_field(job_id, field, value):
@@ -178,7 +166,22 @@ def job_to_dict(job_id, entry):
 
 # --- LLM Providers ---
 
-def build_llm_prompt(description, requirements):
+def build_llm_prompt(description, requirements, missing_fields=None):
+    extraction_block = ""
+    if missing_fields:
+        parts = []
+        if "city" in missing_fields or "country" in missing_fields or "location_type" in missing_fields:
+            parts.append(
+                '- "city": the city name mentioned in the job (e.g. "Newcastle Upon Tyne"), or "" if not mentioned\n'
+                '- "country": the country (e.g. "United Kingdom"), or "" if not mentioned\n'
+                '- "location_type": one of "remote", "hybrid", or "on-site" based on the description'
+            )
+        if "salary_range" in missing_fields:
+            parts.append(
+                '- "salary_range": the salary or compensation range as stated (e.g. "£70K/yr - £80K/yr"), or "" if not mentioned'
+            )
+        extraction_block = "\n\nAlso extract the following missing fields from the description:\n" + "\n".join(parts)
+
     return f"""You are a career advisor AI. Analyse the following job against the candidate's CV and aspirations.
 
 ## Candidate CV
@@ -197,12 +200,13 @@ def build_llm_prompt(description, requirements):
 Rate this job on two dimensions:
 1. **fit** (0-100): How well does the candidate's experience and skills match the job requirements?
 2. **interest** (0-100): How well does this job align with the candidate's stated career aspirations?
+{extraction_block}
 
 Respond ONLY with a JSON object, no other text:
-{{"fit": <number>, "interest": <number>, "fit_reason": "<one line>", "interest_reason": "<one line>"}}"""
+{{"fit": <number>, "interest": <number>, "fit_reason": "<one line>", "interest_reason": "<one line>"{', "city": "<string>", "country": "<string>", "location_type": "<string>"' if missing_fields and ("city" in missing_fields or "country" in missing_fields or "location_type" in missing_fields) else ""}{', "salary_range": "<string>"' if missing_fields and "salary_range" in missing_fields else ""}}}"""
 
 
-def call_bedrock(description, requirements):
+def call_bedrock(description, requirements, missing_fields=None):
     import boto3
     llm_config = config.get("llm", {})
     region = llm_config.get("region", "us-east-1")
@@ -216,10 +220,10 @@ def call_bedrock(description, requirements):
         aws_session_token=os.environ.get("AWS_SESSION_TOKEN"),
     )
 
-    prompt_text = build_llm_prompt(description, requirements)
+    prompt_text = build_llm_prompt(description, requirements, missing_fields)
     body = json.dumps({
         "anthropic_version": "bedrock-2023-05-31",
-        "max_tokens": 300,
+        "max_tokens": 500,
         "messages": [{"role": "user", "content": prompt_text}],
     })
 
@@ -229,18 +233,18 @@ def call_bedrock(description, requirements):
     return parse_llm_response(text)
 
 
-def call_openai(description, requirements):
+def call_openai(description, requirements, missing_fields=None):
     import httpx
     llm_config = config.get("llm", {})
     model = llm_config.get("model", "gpt-4o")
     api_key = os.environ.get("OPENAI_API_KEY", "")
     endpoint = llm_config.get("endpoint", "https://api.openai.com/v1/chat/completions")
 
-    prompt_text = build_llm_prompt(description, requirements)
+    prompt_text = build_llm_prompt(description, requirements, missing_fields)
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": prompt_text}],
-        "max_tokens": 300,
+        "max_tokens": 500,
         "temperature": 0.3,
     }
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
@@ -251,18 +255,18 @@ def call_openai(description, requirements):
     return parse_llm_response(text)
 
 
-def call_mistral(description, requirements):
+def call_mistral(description, requirements, missing_fields=None):
     import httpx
     llm_config = config.get("llm", {})
     model = llm_config.get("model", "mistral-large-latest")
     api_key = os.environ.get("MISTRAL_API_KEY", "")
     endpoint = llm_config.get("endpoint", "https://api.mistral.ai/v1/chat/completions")
 
-    prompt_text = build_llm_prompt(description, requirements)
+    prompt_text = build_llm_prompt(description, requirements, missing_fields)
     payload = {
         "model": model,
         "messages": [{"role": "user", "content": prompt_text}],
-        "max_tokens": 300,
+        "max_tokens": 500,
         "temperature": 0.3,
     }
     headers = {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"}
@@ -282,17 +286,21 @@ def parse_llm_response(text):
     parsed = json.loads(text)
     fit = max(0, min(100, int(parsed["fit"])))
     interest = max(0, min(100, int(parsed["interest"])))
-    return fit, interest
+    extracted = {}
+    for key in ("city", "country", "location_type", "salary_range"):
+        if key in parsed and parsed[key]:
+            extracted[key] = str(parsed[key]).strip()
+    return fit, interest, extracted
 
 
-def call_llm(description, requirements):
+def call_llm(description, requirements, missing_fields=None):
     provider = config.get("llm", {}).get("provider", "bedrock")
     if provider == "bedrock":
-        return call_bedrock(description, requirements)
+        return call_bedrock(description, requirements, missing_fields)
     elif provider == "openai":
-        return call_openai(description, requirements)
+        return call_openai(description, requirements, missing_fields)
     elif provider == "mistral":
-        return call_mistral(description, requirements)
+        return call_mistral(description, requirements, missing_fields)
     else:
         raise ValueError(f"Unknown LLM provider: {provider}")
 
@@ -303,10 +311,20 @@ def analyse_job(job_id):
         return job_id, False, "Job not found"
     description = entry.get("description", "")
     requirements = entry.get("requirements", "")
+
+    missing_fields = []
+    if not entry.get("city") and not entry.get("country"):
+        missing_fields.extend(["city", "country", "location_type"])
+    if not entry.get("salary_range"):
+        missing_fields.append("salary_range")
+
     try:
-        fit, interest = call_llm(description, requirements)
+        fit, interest, extracted = call_llm(description, requirements, missing_fields or None)
         save_job_field(job_id, "fit", fit)
         save_job_field(job_id, "interest", interest)
+        for key, value in extracted.items():
+            if value and not entry.get(key):
+                save_job_field(job_id, key, value)
         return job_id, True, None
     except Exception as e:
         return job_id, False, str(e)
@@ -393,6 +411,16 @@ def set_rating(job_id):
     if save_job_field(job_id, "rating", rating):
         return jsonify({"ok": True, "rating": rating})
     return jsonify({"error": "Failed to save rating"}), 500
+
+
+@app.route("/api/reload")
+def reload_jobs():
+    global jobs_by_id, job_source_map, file_locks
+    jobs_by_id = {}
+    job_source_map = {}
+    file_locks = {}
+    load_jobs()
+    return jsonify({"jobs_loaded": len(jobs_by_id)})
 
 
 @app.route("/api/analyse", methods=["POST"])

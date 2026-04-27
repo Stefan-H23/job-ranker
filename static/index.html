@@ -157,12 +157,11 @@ body {
 }
 .filter-bar .btn-reset-filters:hover { background: #f1f5f9; }
 
-/* Column config */
-.column-config-wrapper {
+/* Dropdown panels (shared by column config and location filter) */
+.dropdown-wrapper {
   position: relative;
-  margin-left: 8px;
 }
-.btn-columns {
+.btn-dropdown {
   padding: 5px 12px;
   border: 1px solid #cbd5e1;
   border-radius: 4px;
@@ -171,8 +170,13 @@ body {
   font-size: 0.8rem;
   color: #475569;
 }
-.btn-columns:hover { background: #f1f5f9; }
-.column-config-dropdown {
+.btn-dropdown:hover { background: #f1f5f9; }
+.btn-dropdown.has-selection {
+  border-color: #3b82f6;
+  color: #3b82f6;
+  background: #eff6ff;
+}
+.dropdown-panel {
   display: none;
   position: absolute;
   right: 0;
@@ -186,8 +190,8 @@ body {
   z-index: 100;
   min-width: 180px;
 }
-.column-config-dropdown.open { display: block; }
-.column-config-dropdown label {
+.dropdown-panel.open { display: block; }
+.dropdown-panel label {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -196,7 +200,25 @@ body {
   font-size: 0.82rem;
   white-space: nowrap;
 }
-.column-config-dropdown label:hover { background: #f1f5f9; }
+.dropdown-panel label:hover { background: #f1f5f9; }
+.dropdown-section-title {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #94a3b8;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  padding: 6px 14px 2px;
+}
+.dropdown-divider {
+  height: 1px;
+  background: #e2e8f0;
+  margin: 4px 0;
+}
+.location-panel {
+  max-height: 320px;
+  overflow-y: auto;
+  min-width: 240px;
+}
 
 /* Table */
 .table-container {
@@ -209,7 +231,6 @@ table {
   margin-top: 16px;
   background: #fff;
   border-radius: 8px;
-  overflow: hidden;
   box-shadow: 0 1px 3px rgba(0,0,0,0.06);
 }
 thead th {
@@ -283,14 +304,12 @@ tbody tr:hover { background: #f8fafc; }
 .btn-action:hover { background: #f1f5f9; border-color: #cbd5e1; }
 .action-dropdown {
   display: none;
-  position: absolute;
-  right: 0;
-  top: 100%;
+  position: fixed;
   background: #fff;
   border: 1px solid #cbd5e1;
   border-radius: 6px;
   box-shadow: 0 4px 12px rgba(0,0,0,0.1);
-  z-index: 50;
+  z-index: 150;
   min-width: 130px;
 }
 .action-dropdown.open { display: block; }
@@ -413,6 +432,7 @@ tbody tr:hover { background: #f8fafc; }
         <button id="toggleAll" onclick="setAnalyseMode('all')">All</button>
       </div>
       <button id="btnAnalyse" class="btn-analyse" onclick="startAnalysis()" disabled>Analyse</button>
+      <button class="btn-analyse" onclick="reloadJobs()" style="background:#10b981">Reload Jobs</button>
       <span id="progressText" class="progress-text"></span>
     </div>
   </div>
@@ -439,10 +459,14 @@ tbody tr:hover { background: #f8fafc; }
       <option value="maybe">Maybe</option>
     </select>
   </div>
+  <div class="dropdown-wrapper">
+    <button id="btnLocation" class="btn-dropdown" onclick="togglePanel('locationPanel')">Location</button>
+    <div id="locationPanel" class="dropdown-panel location-panel"></div>
+  </div>
   <button class="btn-reset-filters" onclick="resetFilters()">Reset filters</button>
-  <div class="column-config-wrapper">
-    <button class="btn-columns" onclick="toggleColumnConfig()">Columns</button>
-    <div id="columnConfigDropdown" class="column-config-dropdown"></div>
+  <div class="dropdown-wrapper">
+    <button class="btn-dropdown" onclick="togglePanel('columnConfigDropdown')">Columns</button>
+    <div id="columnConfigDropdown" class="dropdown-panel"></div>
   </div>
 </div>
 
@@ -513,6 +537,7 @@ let ratingModalJobId = null;
 let selectedRating = null;
 let profileReady = false;
 let openDropdownId = null;
+let locationFilter = { types: new Set(), cities: new Set() };
 
 function loadPreferences() {
   try {
@@ -541,8 +566,18 @@ async function fetchJobs() {
   const resp = await fetch("/api/jobs");
   allJobs = await resp.json();
   populateCountryFilter();
+  buildLocationFilter();
   applyFilters();
   updateNewCount();
+}
+
+async function reloadJobs() {
+  const resp = await fetch("/api/reload");
+  const data = await resp.json();
+  await fetchJobs();
+  const prog = document.getElementById("progressText");
+  prog.textContent = "Reloaded — " + data.jobs_loaded + " jobs loaded";
+  setTimeout(() => { prog.textContent = ""; }, 3000);
 }
 
 async function fetchProfile() {
@@ -575,10 +610,96 @@ function populateCountryFilter() {
   select.value = current;
 }
 
+function buildLocationFilter() {
+  const panel = document.getElementById("locationPanel");
+  panel.innerHTML = "";
+
+  const types = {};
+  const cities = {};
+  allJobs.forEach(j => {
+    const t = j.location_type || "on-site";
+    types[t] = (types[t] || 0) + 1;
+    const c = j.city;
+    if (c) cities[c] = (cities[c] || 0) + 1;
+  });
+
+  const typeTitle = document.createElement("div");
+  typeTitle.className = "dropdown-section-title";
+  typeTitle.textContent = "Type";
+  panel.appendChild(typeTitle);
+
+  ["remote", "hybrid", "on-site"].forEach(t => {
+    if (!types[t]) return;
+    const label = document.createElement("label");
+    const cb = document.createElement("input");
+    cb.type = "checkbox";
+    cb.checked = locationFilter.types.has(t);
+    cb.onchange = () => {
+      if (cb.checked) locationFilter.types.add(t);
+      else locationFilter.types.delete(t);
+      updateLocationButton();
+      applyFilters();
+    };
+    label.appendChild(cb);
+    const display = t.charAt(0).toUpperCase() + t.slice(1);
+    label.appendChild(document.createTextNode(`${display} (${types[t]})`));
+    panel.appendChild(label);
+  });
+
+  const sortedCities = Object.entries(cities).sort((a, b) => b[1] - a[1]);
+  if (sortedCities.length > 0) {
+    const divider = document.createElement("div");
+    divider.className = "dropdown-divider";
+    panel.appendChild(divider);
+
+    const cityTitle = document.createElement("div");
+    cityTitle.className = "dropdown-section-title";
+    cityTitle.textContent = "City";
+    panel.appendChild(cityTitle);
+
+    sortedCities.forEach(([city, count]) => {
+      const label = document.createElement("label");
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = locationFilter.cities.has(city);
+      cb.onchange = () => {
+        if (cb.checked) locationFilter.cities.add(city);
+        else locationFilter.cities.delete(city);
+        updateLocationButton();
+        applyFilters();
+      };
+      label.appendChild(cb);
+      label.appendChild(document.createTextNode(`${city} (${count})`));
+      panel.appendChild(label);
+    });
+  }
+}
+
+function updateLocationButton() {
+  const btn = document.getElementById("btnLocation");
+  const total = locationFilter.types.size + locationFilter.cities.size;
+  if (total > 0) {
+    btn.textContent = `Location (${total})`;
+    btn.classList.add("has-selection");
+  } else {
+    btn.textContent = "Location";
+    btn.classList.remove("has-selection");
+  }
+}
+
+function togglePanel(panelId) {
+  const panel = document.getElementById(panelId);
+  const wasOpen = panel.classList.contains("open");
+  document.querySelectorAll(".dropdown-panel.open").forEach(el => el.classList.remove("open"));
+  if (!wasOpen) panel.classList.toggle("open");
+}
+
 function applyFilters() {
   const dateVal = document.getElementById("filterDate").value;
   const countryVal = document.getElementById("filterCountry").value;
   const ratingVal = document.getElementById("filterRating").value;
+
+  const hasLocationFilter = locationFilter.types.size > 0 || locationFilter.cities.size > 0;
 
   filteredJobs = allJobs.filter(job => {
     if (dateVal) {
@@ -593,6 +714,11 @@ function applyFilters() {
     } else if (ratingVal && job.rating !== ratingVal) {
       return false;
     }
+    if (hasLocationFilter) {
+      const typeMatch = locationFilter.types.has(job.location_type || "on-site");
+      const cityMatch = locationFilter.cities.has(job.city);
+      if (!typeMatch && !cityMatch) return false;
+    }
     return true;
   });
 
@@ -604,6 +730,10 @@ function resetFilters() {
   document.getElementById("filterDate").value = "";
   document.getElementById("filterCountry").value = "";
   document.getElementById("filterRating").value = "unrated_maybe";
+  locationFilter.types.clear();
+  locationFilter.cities.clear();
+  updateLocationButton();
+  buildLocationFilter();
   applyFilters();
 }
 
@@ -715,7 +845,7 @@ function renderTable() {
         const btn = document.createElement("button");
         btn.className = "btn-action";
         btn.innerHTML = "&#8942;";
-        btn.onclick = (e) => { e.stopPropagation(); toggleActionMenu(job.id); };
+        btn.onclick = (e) => { e.stopPropagation(); toggleActionMenu(job.id, e); };
         td.appendChild(btn);
 
         const dd = document.createElement("div");
@@ -803,17 +933,23 @@ function buildColumnConfig() {
 }
 
 function toggleColumnConfig() {
-  const dd = document.getElementById("columnConfigDropdown");
-  dd.classList.toggle("open");
+  togglePanel("columnConfigDropdown");
 }
 
-function toggleActionMenu(jobId) {
+function toggleActionMenu(jobId, event) {
   const ddId = `action-dd-${jobId}`;
   document.querySelectorAll(".action-dropdown.open").forEach(el => {
     if (el.id !== ddId) el.classList.remove("open");
   });
   const dd = document.getElementById(ddId);
+  const wasOpen = dd.classList.contains("open");
   dd.classList.toggle("open");
+  if (!wasOpen && event) {
+    const btn = event.currentTarget;
+    const rect = btn.getBoundingClientRect();
+    dd.style.top = (rect.bottom + 2) + "px";
+    dd.style.left = (rect.right - dd.offsetWidth) + "px";
+  }
 }
 
 function openRatingModal(jobId) {
@@ -931,8 +1067,8 @@ document.addEventListener("click", (e) => {
   if (!e.target.closest(".action-cell")) {
     document.querySelectorAll(".action-dropdown.open").forEach(el => el.classList.remove("open"));
   }
-  if (!e.target.closest(".column-config-wrapper")) {
-    document.getElementById("columnConfigDropdown").classList.remove("open");
+  if (!e.target.closest(".dropdown-wrapper")) {
+    document.querySelectorAll(".dropdown-panel.open").forEach(el => el.classList.remove("open"));
   }
 });
 
